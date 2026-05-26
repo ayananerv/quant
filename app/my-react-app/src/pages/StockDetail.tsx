@@ -11,12 +11,12 @@ export default function StockDetail() {
 
   useEffect(() => {
     if (!code) return;
-    setLoading(true);
-    setError(null);
+    let cancelled = false;
     fetchStockData(code)
-      .then(setData)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
+      .then((r) => { if (!cancelled) setData(r); })
+      .catch((e: Error) => { if (!cancelled) setError(e.message); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [code]);
 
   if (loading) {

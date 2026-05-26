@@ -13,13 +13,18 @@ export default function StockList({ onSelect }: StockListProps) {
   const limit = 50;
 
   useEffect(() => {
-    setLoading(true);
+    let cancelled = false;
     fetchStocks(limit, offset)
       .then((r) => {
-        setStocks(r.stocks);
-        setTotal(r.total);
+        if (!cancelled) {
+          setStocks(r.stocks);
+          setTotal(r.total);
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [offset]);
 
   const totalPages = Math.ceil(total / limit);
