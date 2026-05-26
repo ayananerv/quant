@@ -32,6 +32,10 @@ def extract_and_upload(zip_path: str | Path) -> None:
             print(f"Found {len(year_zips)} year archives")
             outer_zip.extractall(tmp)
 
+        for junk in sorted(output_root.glob("._*")):
+            junk.unlink()
+            print(f"  Removed junk: {junk.name}")
+
         total_files = 0
         for year_zip_rel in sorted(year_zips):
             year = year_zip_rel.split("/")[1].replace(".zip", "")
@@ -65,8 +69,8 @@ def extract_and_upload(zip_path: str | Path) -> None:
         subprocess.run(
             [
                 "mc", "cp", "--recursive",
-                str(output_root),
-                f"local/{config.raw_bucket}/{config.raw_prefix}",
+                f"{output_root}/",
+                f"local/{config.raw_bucket}/{config.raw_prefix}/",
             ],
             check=True,
         )
