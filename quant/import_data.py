@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
 
 from quant.config import config
-from quant.s3_client import s3_client
 
 
 def _should_skip(name: str) -> bool:
@@ -19,11 +19,10 @@ def extract_and_upload(zip_path: str | Path) -> None:
     if not zip_path.exists():
         raise FileNotFoundError(f"Zip file not found: {zip_path}")
 
-    s3_client.fs.mkdirs(config.raw_s3_uri, exist_ok=True)
-
     with tempfile.TemporaryDirectory(prefix="quant_import_") as tmpdir:
         tmp = Path(tmpdir)
-        print(f"Extracting {zip_path} to {tmp}...")
+        output_root = tmp / config.raw_prefix
+
         with zipfile.ZipFile(zip_path) as outer_zip:
             year_zips = [
                 n
@@ -33,10 +32,11 @@ def extract_and_upload(zip_path: str | Path) -> None:
             print(f"Found {len(year_zips)} year archives")
             outer_zip.extractall(tmp)
 
+        total_files = 0
         for year_zip_rel in sorted(year_zips):
             year = year_zip_rel.split("/")[1].replace(".zip", "")
             year_zip_path = tmp / year_zip_rel
-            s3_year_dir = f"{config.raw_s3_uri}/{year}"
+            year_dir = output_root / year
 
             if not year_zip_path.exists():
                 print(f"  Skipping missing: {year_zip_path}")
@@ -49,15 +49,29 @@ def extract_and_upload(zip_path: str | Path) -> None:
                     if n.endswith(".parquet") and not _should_skip(n)
                 ]
                 print(f"  Year {year}: {len(parquet_files)} parquet files")
-                yz.extractall(tmp)
+                year_dir.mkdir(parents=True, exist_ok=True)
 
-                for pf in sorted(parquet_files):
-                    local_pf = tmp / pf
-                    s3_key = f"{s3_year_dir}/{Path(pf).name}"
-                    print(f"    Uploading {Path(pf).name} -> {s3_key}")
-                    s3_client.upload_file(str(local_pf), s3_key)
+                for pf in parquet_files:
+                    yz.extract(pf, year_dir)
+                    extracted = year_dir / pf
+                    target = year_dir / Path(pf).name
+                    if extracted != target:
+                        extracted.rename(target)
+                    total_files += 1
 
-    print("Upload complete.")
+        print(f"Extraction complete: {total_files} parquet files")
+        print(f"Uploading to MinIO via mc ({config.raw_s3_uri})...")
+
+        subprocess.run(
+            [
+                "mc", "cp", "--recursive",
+                str(output_root),
+                f"local/{config.raw_bucket}/{config.raw_prefix}",
+            ],
+            check=True,
+        )
+
+        print("Upload complete.")
 
 
 def import_to_arctic() -> None:
