@@ -1,0 +1,20 @@
+[project]
+name = "quant"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "arcticdb>=6.17.0",
+    "fastapi>=0.136.3",
+    "pandas>=2.3.3",
+    "pyarrow>=24.0.0",
+    "s3fs>=2026.4.0",
+    "uvicorn[standard]>=0.36.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.28.0",
+]
