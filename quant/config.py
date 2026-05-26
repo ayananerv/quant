@@ -37,7 +37,21 @@ class ArcticDBConfig:
 
     @property
     def arctic_s3_uri(self) -> str:
-        return f"s3://{self.arctic_bucket}/{self.arctic_prefix}"
+        s3 = self.s3
+        from urllib.parse import urlparse
+        parsed = urlparse(s3.endpoint)
+        host = parsed.hostname or "127.0.0.1"
+        port = parsed.port or 9000
+        params = (
+            f"port={port}"
+            f"&region={s3.region}"
+            f"&access={s3.access_key}"
+            f"&secret={s3.secret_key}"
+            f"&path_prefix={self.arctic_prefix}"
+            f"&force_uri_lib_config=true"
+            f"&use_virtual_addressing=false"
+        )
+        return f"s3://{host}:{self.arctic_bucket}?{params}"
 
 
 config = ArcticDBConfig()

@@ -23,7 +23,7 @@ class ArcticStore:
 
     def import_from_parquet(self) -> int:
         prefix = f"{config.raw_s3_uri}/"
-        all_files = s3_client.fs.ls(prefix, detail=False)
+        all_files = s3_client.fs.find(prefix)
         parquet_files = sorted([f for f in all_files if f.endswith(".parquet")])
 
         if not parquet_files:
