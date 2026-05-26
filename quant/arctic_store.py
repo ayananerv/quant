@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
 import arcticdb as adb
 import pandas as pd
 
 from quant.config import config
 from quant.s3_client import s3_client
+
+_WRITE_PARALLELISM = 8
+_progress_lock = threading.Lock()
+_progress_counter = 0
 
 
 class ArcticStore:
@@ -20,6 +27,18 @@ class ArcticStore:
                 create_if_missing=True,
             )
         return self._lib
+
+    def _write_batch(self, items: list[tuple[str, pd.DataFrame]]) -> int:
+        global _progress_counter
+        count = 0
+        for code, df_indexed in items:
+            self.lib.write(code, df_indexed)
+            count += 1
+            with _progress_lock:
+                _progress_counter += 1
+                if _progress_counter % 500 == 0:
+                    print(f"  Written {_progress_counter} symbols...")
+        return count
 
     def import_from_parquet(self) -> int:
         prefix = f"{config.raw_s3_uri}/"
@@ -44,20 +63,27 @@ class ArcticStore:
         combined = pd.concat(frames, ignore_index=True)
         combined = combined.sort_values(["code", "date"]).reset_index(drop=True)
 
+        total_stocks = combined["code"].nunique()
         print(f"Total rows: {len(combined):,}")
-        print(f"Unique stocks: {combined['code'].nunique()}")
-        print(f"Writing {combined['code'].nunique()} symbols to ArcticDB...")
+        print(f"Unique stocks: {total_stocks}")
+        print(f"Writing {total_stocks} symbols to ArcticDB ({_WRITE_PARALLELISM} threads)...")
 
-        symbols_written = 0
-        for code, group_df in combined.groupby("code"):
+        batches: list[list[tuple[str, pd.DataFrame]]] = [[] for _ in range(_WRITE_PARALLELISM)]
+        for idx, (code, group_df) in enumerate(combined.groupby("code")):
             df_indexed = group_df.set_index("date").drop(columns=["code"])
-            self.lib.write(code, df_indexed)
-            symbols_written += 1
-            if symbols_written % 500 == 0:
-                print(f"  Written {symbols_written} symbols...")
+            batches[idx % _WRITE_PARALLELISM].append((code, df_indexed))
 
-        print(f"ArcticDB import complete. {symbols_written} symbols written.")
-        return symbols_written
+        global _progress_counter
+        _progress_counter = 0
+        total_written = 0
+
+        with ThreadPoolExecutor(max_workers=_WRITE_PARALLELISM) as executor:
+            futures = {executor.submit(self._write_batch, batch): i for i, batch in enumerate(batches)}
+            for future in as_completed(futures):
+                total_written += future.result()
+
+        print(f"ArcticDB import complete. {total_written} symbols written.")
+        return total_written
 
     def list_symbols(self) -> list[str]:
         return self.lib.list_symbols()
